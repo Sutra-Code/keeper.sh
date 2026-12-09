@@ -2,6 +2,7 @@ import { TraversalError } from "arktype";
 import { importCalDAVCalendarsSchema } from "@keeper.sh/data-schemas";
 import { HTTP_STATUS } from "@keeper.sh/constants";
 import { withAuth, withWideEvent } from "@/utils/middleware";
+import type { AuthenticatedRouteCallback } from "@/utils/middleware";
 import { ErrorResponse } from "@/utils/responses";
 import { widelog } from "@/utils/logging";
 import { labelFailureResponse } from "@/utils/error-labelling";
@@ -28,69 +29,72 @@ const resolveImportStatusCode = (importedCount: number): number => {
   return HTTP_STATUS.OK;
 };
 
-const GET = withWideEvent(
-  withAuth(async ({ request, userId }) => {
-    const url = new URL(request.url);
-    const query = Object.fromEntries(url.searchParams.entries());
-    const provider = url.searchParams.get("provider");
+const handleGet: AuthenticatedRouteCallback = async ({ request, userId }) => {
+  const url = new URL(request.url);
+  const query = Object.fromEntries(url.searchParams.entries());
+  const provider = url.searchParams.get("provider");
 
-    if (!caldavSourcesQuerySchema.allows(query)) {
-      return ErrorResponse.badRequest("Invalid query params").toResponse();
-    }
+  if (!caldavSourcesQuerySchema.allows(query)) {
+    return ErrorResponse.badRequest("Invalid query params").toResponse();
+  }
 
-    if (provider) {
-      const sources = await getUserCalDAVSources(userId, provider);
-      return Response.json(sources);
-    }
-
-    const sources = await getUserCalDAVSources(userId);
+  if (provider) {
+    const sources = await getUserCalDAVSources(userId, provider);
     return Response.json(sources);
-  }),
-);
+  }
 
-const POST = withWideEvent(
-  withAuth(async ({ request, userId }) => {
-    const body = await request.json();
+  const sources = await getUserCalDAVSources(userId);
+  return Response.json(sources);
+};
 
-    try {
-      const data = importCalDAVCalendarsSchema.assert(body);
+const GET = withWideEvent(withAuth(handleGet));
 
-      widelog.set("provider.name", data.provider);
-      widelog.set("caldav.calendars_requested", data.calendars.length);
+const handlePost: AuthenticatedRouteCallback = async ({ request, userId }) => {
+  const body = await request.json();
 
-      const result = await importCalDAVCalendars(userId, data);
-      const importedCount = countByStatus(result, "imported");
+  try {
+    const data = importCalDAVCalendarsSchema.assert(body);
 
-      widelog.set("account.id", result.accountId);
-      widelog.set("caldav.calendars_imported", importedCount);
-      widelog.set("caldav.calendars_already_connected", countByStatus(result, "already_connected"));
+    widelog.set("provider.name", data.provider);
+    widelog.set("caldav.calendars_requested", data.calendars.length);
 
-      if (importedCount > 0) {
-        noteUserMilestone(userId, "first_calendar_connected");
-      }
+    const result = await importCalDAVCalendars(userId, data);
+    const importedCount = countByStatus(result, "imported");
 
-      return Response.json(result, { status: resolveImportStatusCode(importedCount) });
-    } catch (error) {
-      if (error instanceof CalDAVSourceLimitError) {
-        widelog.errorFields(error, { slug: "account-limit-reached" });
-        return ErrorResponse.paymentRequired(error.message).toResponse();
-      }
-      if (error instanceof TraversalError) {
-        widelog.errorFields(error, { slug: "invalid-request-body" });
-        return ErrorResponse.badRequest(error.message).toResponse();
-      }
+    widelog.set("account.id", result.accountId);
+    widelog.set("caldav.calendars_imported", importedCount);
+    widelog.set("caldav.calendars_already_connected", countByStatus(result, "already_connected"));
 
-      const databaseResponse = labelFailureResponse(error, {
-        slug: "caldav-connection-failed",
-      });
-      if (databaseResponse) {
-        return databaseResponse;
-      }
-
-      // Fixed message: an arbitrary error's message here may carry SQL text and bound parameters.
-      return ErrorResponse.internal(SOURCE_CREATE_FAILED_MESSAGE).toResponse();
+    if (importedCount > 0) {
+      noteUserMilestone(userId, "first_calendar_connected");
     }
-  }),
-);
 
-export { GET, POST };
+    return Response.json(result, { status: resolveImportStatusCode(importedCount) });
+  } catch (error) {
+    if (error instanceof CalDAVSourceLimitError) {
+      widelog.errorFields(error, { slug: "account-limit-reached" });
+      return ErrorResponse.paymentRequired(error.message).toResponse();
+    }
+    if (error instanceof TraversalError) {
+      widelog.errorFields(error, { slug: "invalid-request-body" });
+      return ErrorResponse.badRequest(error.message).toResponse();
+    }
+
+    const databaseResponse = labelFailureResponse(error, {
+      slug: "caldav-connection-failed",
+    });
+    if (databaseResponse) {
+      return databaseResponse;
+    }
+
+    // Fixed message: an arbitrary error's message here may carry SQL text and bound parameters.
+    return ErrorResponse.internal(SOURCE_CREATE_FAILED_MESSAGE).toResponse();
+  }
+};
+
+const POST = withWideEvent(withAuth(handlePost));
+
+/** The same handlers without the session-only wrapper, for the /api/v1 routes. */
+const sessionRouteHandlers = { GET: handleGet, POST: handlePost };
+
+export { GET, POST, sessionRouteHandlers };

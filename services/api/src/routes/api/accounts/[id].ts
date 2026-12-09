@@ -8,6 +8,7 @@ import {
 import { updateAccountSchema } from "@keeper.sh/data-schemas";
 import { and, count, eq, max } from "drizzle-orm";
 import { withAuth, withWideEvent } from "@/utils/middleware";
+import type { AuthenticatedRouteCallback } from "@/utils/middleware";
 import { ErrorResponse } from "@/utils/responses";
 import { idParamSchema } from "@/utils/request-query";
 import { database } from "@/context";
@@ -16,107 +17,110 @@ import { withLastSyncedAt } from "@/utils/account-last-synced";
 import { runDeleteCalendarAccount } from "@/utils/delete-calendar-account";
 import { createDeleteCalendarAccountDependencies } from "@/utils/delete-calendar-account-dependencies";
 
-const GET = withWideEvent(
-  withAuth(async ({ params, userId }) => {
-    if (!params.id || !idParamSchema.allows(params)) {
-      return ErrorResponse.badRequest("Account ID is required").toResponse();
-    }
-    const { id } = params;
+const handleGet: AuthenticatedRouteCallback = async ({ params, userId }) => {
+  if (!params.id || !idParamSchema.allows(params)) {
+    return ErrorResponse.badRequest("Account ID is required").toResponse();
+  }
+  const { id } = params;
 
-    const [account] = await database
-      .select({
-        id: calendarAccountsTable.id,
-        provider: calendarAccountsTable.provider,
-        displayName: calendarAccountsTable.displayName,
-        color: calendarAccountsTable.color,
-        email: calendarAccountsTable.email,
-        accountIdentifier: calendarAccountsTable.accountId,
-        authType: calendarAccountsTable.authType,
-        needsReauthentication: calendarAccountsTable.needsReauthentication,
-        calendarCount: count(calendarsTable.id),
-        calendarsRefreshedAt: calendarAccountsTable.calendarsRefreshedAt,
-        createdAt: calendarAccountsTable.createdAt,
-        lastReadAt: max(sourceIngestScheduleTable.lastSuccessAt),
-        lastPushedAt: max(syncStatusTable.lastSyncedAt),
-        /* Reconnecting a CalDAV account replaces only the password, so the page needs
-           the rest of the credential to show what it is repairing. */
-        caldavServerUrl: caldavCredentialsTable.serverUrl,
-        caldavUsername: caldavCredentialsTable.username,
-      })
-      .from(calendarAccountsTable)
-      .leftJoin(calendarsTable, eq(calendarsTable.accountId, calendarAccountsTable.id))
-      .leftJoin(sourceIngestScheduleTable, eq(sourceIngestScheduleTable.calendarId, calendarsTable.id))
-      .leftJoin(syncStatusTable, eq(syncStatusTable.calendarId, calendarsTable.id))
-      .leftJoin(
-        caldavCredentialsTable,
-        eq(calendarAccountsTable.caldavCredentialId, caldavCredentialsTable.id),
-      )
-      .where(
-        and(
-          eq(calendarAccountsTable.id, id),
-          eq(calendarAccountsTable.userId, userId),
-        ),
-      )
-      .groupBy(calendarAccountsTable.id, caldavCredentialsTable.id)
-      .limit(1);
+  const [account] = await database
+    .select({
+      id: calendarAccountsTable.id,
+      provider: calendarAccountsTable.provider,
+      displayName: calendarAccountsTable.displayName,
+      color: calendarAccountsTable.color,
+      email: calendarAccountsTable.email,
+      accountIdentifier: calendarAccountsTable.accountId,
+      authType: calendarAccountsTable.authType,
+      needsReauthentication: calendarAccountsTable.needsReauthentication,
+      calendarCount: count(calendarsTable.id),
+      calendarsRefreshedAt: calendarAccountsTable.calendarsRefreshedAt,
+      createdAt: calendarAccountsTable.createdAt,
+      lastReadAt: max(sourceIngestScheduleTable.lastSuccessAt),
+      lastPushedAt: max(syncStatusTable.lastSyncedAt),
+      /* Reconnecting a CalDAV account replaces only the password, so the page needs
+         the rest of the credential to show what it is repairing. */
+      caldavServerUrl: caldavCredentialsTable.serverUrl,
+      caldavUsername: caldavCredentialsTable.username,
+    })
+    .from(calendarAccountsTable)
+    .leftJoin(calendarsTable, eq(calendarsTable.accountId, calendarAccountsTable.id))
+    .leftJoin(sourceIngestScheduleTable, eq(sourceIngestScheduleTable.calendarId, calendarsTable.id))
+    .leftJoin(syncStatusTable, eq(syncStatusTable.calendarId, calendarsTable.id))
+    .leftJoin(
+      caldavCredentialsTable,
+      eq(calendarAccountsTable.caldavCredentialId, caldavCredentialsTable.id),
+    )
+    .where(
+      and(
+        eq(calendarAccountsTable.id, id),
+        eq(calendarAccountsTable.userId, userId),
+      ),
+    )
+    .groupBy(calendarAccountsTable.id, caldavCredentialsTable.id)
+    .limit(1);
 
-    if (!account) {
-      return ErrorResponse.notFound("Account not found").toResponse();
-    }
+  if (!account) {
+    return ErrorResponse.notFound("Account not found").toResponse();
+  }
 
-    return Response.json(withAccountDisplay(withLastSyncedAt(account)));
-  }),
-);
+  return Response.json(withAccountDisplay(withLastSyncedAt(account)));
+};
 
-const PATCH = withWideEvent(
-  withAuth(async ({ params, request, userId }) => {
-    if (!params.id || !idParamSchema.allows(params)) {
-      return ErrorResponse.badRequest("Account ID is required").toResponse();
-    }
-    const { id } = params;
+const GET = withWideEvent(withAuth(handleGet));
 
-    const body: unknown = await request.json().catch(() => null);
-    if (!updateAccountSchema.allows(body)) {
-      return ErrorResponse.badRequest("Choose one of the available colors").toResponse();
-    }
+const handlePatch: AuthenticatedRouteCallback = async ({ params, request, userId }) => {
+  if (!params.id || !idParamSchema.allows(params)) {
+    return ErrorResponse.badRequest("Account ID is required").toResponse();
+  }
+  const { id } = params;
 
-    const [updated] = await database
-      .update(calendarAccountsTable)
-      .set({ color: body.color })
-      .where(
-        and(
-          eq(calendarAccountsTable.id, id),
-          eq(calendarAccountsTable.userId, userId),
-        ),
-      )
-      .returning({ color: calendarAccountsTable.color, id: calendarAccountsTable.id });
+  const body: unknown = await request.json().catch(() => null);
+  if (!updateAccountSchema.allows(body)) {
+    return ErrorResponse.badRequest("Choose one of the available colors").toResponse();
+  }
 
-    if (!updated) {
-      return ErrorResponse.notFound("Account not found").toResponse();
-    }
+  const [updated] = await database
+    .update(calendarAccountsTable)
+    .set({ color: body.color })
+    .where(
+      and(
+        eq(calendarAccountsTable.id, id),
+        eq(calendarAccountsTable.userId, userId),
+      ),
+    )
+    .returning({ color: calendarAccountsTable.color, id: calendarAccountsTable.id });
 
-    return Response.json(updated);
-  }),
-);
+  if (!updated) {
+    return ErrorResponse.notFound("Account not found").toResponse();
+  }
 
-const DELETE = withWideEvent(
-  withAuth(async ({ params, userId }) => {
-    if (!params.id || !idParamSchema.allows(params)) {
-      return ErrorResponse.badRequest("Account ID is required").toResponse();
-    }
-    const { id } = params;
+  return Response.json(updated);
+};
 
-    const deleted = await runDeleteCalendarAccount(
-      { accountId: id, userId },
-      createDeleteCalendarAccountDependencies(),
-    );
+const PATCH = withWideEvent(withAuth(handlePatch));
 
-    if (!deleted) {
-      return ErrorResponse.notFound("Account not found").toResponse();
-    }
+const handleDelete: AuthenticatedRouteCallback = async ({ params, userId }) => {
+  if (!params.id || !idParamSchema.allows(params)) {
+    return ErrorResponse.badRequest("Account ID is required").toResponse();
+  }
+  const { id } = params;
 
-    return Response.json({ success: true });
-  }),
-);
+  const deleted = await runDeleteCalendarAccount(
+    { accountId: id, userId },
+    createDeleteCalendarAccountDependencies(),
+  );
 
-export { GET, PATCH, DELETE };
+  if (!deleted) {
+    return ErrorResponse.notFound("Account not found").toResponse();
+  }
+
+  return Response.json({ success: true });
+};
+
+const DELETE = withWideEvent(withAuth(handleDelete));
+
+/** The same handlers without the session-only wrapper, for the /api/v1 routes. */
+const sessionRouteHandlers = { GET: handleGet, PATCH: handlePatch, DELETE: handleDelete };
+
+export { GET, PATCH, DELETE, sessionRouteHandlers };

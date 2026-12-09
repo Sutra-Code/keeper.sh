@@ -29,6 +29,8 @@ interface AuthorizationUrlOptions {
   sourceCredentialId?: string;
   /** Pins the consent screen to one account, so a reconnect cannot reauthorize the wrong one. */
   loginHint?: string;
+  /** Carried in the state so the callback can send the browser back to the client that asked. */
+  returnTo?: string;
 }
 
 interface GoogleOAuthService {
@@ -210,6 +212,7 @@ const createGoogleOAuthService = (
   const getAuthorizationUrl = async (userId: string, options: AuthorizationUrlOptions): Promise<string> => {
     const state = await generateState(stateStore, userId, {
       destinationId: options.destinationId,
+      returnTo: options.returnTo,
       sourceCredentialId: options.sourceCredentialId,
     });
     const scopes = options.scopes ?? [

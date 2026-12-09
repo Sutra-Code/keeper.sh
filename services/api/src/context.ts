@@ -1,5 +1,6 @@
 import { Resend } from "resend";
 import env from "./env";
+import { parseReturnToOrigins } from "./utils/oauth-return-to";
 import { createDatabase } from "@keeper.sh/database";
 import { syncStatusTable } from "@keeper.sh/database/schema";
 import Redis from "ioredis";
@@ -195,6 +196,7 @@ const feedbackEmail = env.FEEDBACK_EMAIL ?? null;
 const baseUrl = env.BETTER_AUTH_URL;
 const encryptionKey = env.ENCRYPTION_KEY;
 const webhookConfig = resolveWebhookConfig(env.WEBHOOK_PUBLIC_URL);
+const oauthReturnToOrigins = parseReturnToOrigins(env.OAUTH_RETURN_TO_ORIGINS);
 
 export {
   database,
@@ -215,6 +217,7 @@ export {
   feedbackEmail,
   baseUrl,
   encryptionKey,
+  oauthReturnToOrigins,
   getCurrentSyncAggregate,
   getCachedSyncAggregate,
 };

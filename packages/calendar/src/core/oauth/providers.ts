@@ -19,6 +19,8 @@ interface AuthorizationUrlOptions {
   sourceCredentialId?: string;
   /** Pins the consent screen to one account, so a reconnect cannot reauthorize the wrong one. */
   loginHint?: string;
+  /** Carried in the state so the callback can send the browser back to the client that asked. */
+  returnTo?: string;
   /** Key of the Microsoft app registration to use; ignored by other providers. */
   microsoftApp?: string;
 }

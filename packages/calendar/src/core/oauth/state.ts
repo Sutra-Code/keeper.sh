@@ -9,6 +9,7 @@ interface PendingState {
   destinationId: string | null;
   sourceCredentialId: string | null;
   microsoftApp?: string | null;
+  returnTo?: string | null;
   expiresAt: number;
 }
 
@@ -18,12 +19,15 @@ interface ValidatedState {
   sourceCredentialId: string | null;
   /** Which Microsoft app registration issued the authorization; null for other providers. */
   microsoftApp: string | null;
+  /** Where to send the browser after the callback; the API checks it against its allow-list. */
+  returnTo: string | null;
 }
 
 interface GenerateStateOptions {
   destinationId?: string;
   sourceCredentialId?: string;
   microsoftApp?: string;
+  returnTo?: string;
 }
 
 interface OAuthStateStore {
@@ -45,6 +49,7 @@ const generateState = async (
     destinationId: options?.destinationId ?? null,
     expiresAt: Date.now() + STATE_EXPIRY_MINUTES * MS_PER_MINUTE,
     microsoftApp: options?.microsoftApp ?? null,
+    returnTo: options?.returnTo ?? null,
     sourceCredentialId: options?.sourceCredentialId ?? null,
     userId,
   };
@@ -71,6 +76,7 @@ const validateState = async (
   return {
     destinationId: entry.destinationId,
     microsoftApp: entry.microsoftApp ?? null,
+    returnTo: entry.returnTo ?? null,
     sourceCredentialId: entry.sourceCredentialId,
     userId: entry.userId,
   };

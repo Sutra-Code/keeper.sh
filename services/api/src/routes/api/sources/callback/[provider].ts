@@ -18,9 +18,10 @@ import {
 import { importOAuthAccountCalendars } from "@/utils/oauth-sources";
 import { noteUserMilestone } from "@/utils/user-milestones";
 import { resolveProviderFailureReason } from "@/utils/oauth-callback-failure";
-import { baseUrl } from "@/context";
+import { baseUrl, oauthReturnToOrigins } from "@/context";
 import { findMicrosoftApp, getMicrosoftApps } from "@keeper.sh/calendar";
 import { buildMicrosoftAdminConsentUrl } from "@/utils/microsoft-admin-consent";
+import { buildReturnToRedirect, resolveReturnTo } from "@/utils/oauth-return-to";
 import type { OAuthConnectFailureReason } from "@keeper.sh/data-schemas";
 
 const MS_PER_SECOND = 1000;
@@ -122,6 +123,46 @@ const rejectCallback = (
   return redirectAsFailure(stage, errorUrl);
 };
 
+/**
+ * The client address stored with the state, re-checked against today's allow-list so a
+ * state minted before an origin was removed cannot still send the browser there.
+ */
+const readReturnTo = (stored: string | null | undefined): string | null => {
+  if (!stored) {
+    return null;
+  }
+  return resolveReturnTo(stored, oauthReturnToOrigins);
+};
+
+const redirectToClientFailure = (
+  stage: CallbackFailureStage,
+  returnTo: string,
+  reason: OAuthConnectFailureReason,
+): Response => {
+  widelog.set("oauth.returned_to_client", true);
+  widelog.set("oauth.failure_reason", reason);
+  return redirectAsFailure(stage, new URL(buildReturnToRedirect(returnTo, { error: reason })));
+};
+
+const redirectAfterConnect = (
+  accountId: string,
+  sourceCredentialId: string | null,
+  returnTo: string | null,
+): Response => {
+  if (returnTo) {
+    widelog.set("oauth.returned_to_client", true);
+    return Response.redirect(buildReturnToRedirect(returnTo, { connectedAccountId: accountId }));
+  }
+
+  /* A reconnect already has its calendars chosen, so only a first connection — which
+     carries no source credential in its state — belongs in the setup wizard. */
+  let successPath = `/dashboard/accounts/${accountId}/setup`;
+  if (sourceCredentialId) {
+    successPath = `/dashboard/accounts/${accountId}`;
+  }
+  return Response.redirect(buildRedirectUrl(successPath, baseUrl).toString());
+};
+
 const importAccount = async (
   provider: string,
   userId: string,
@@ -192,8 +233,14 @@ const GET = withWideEvent(async ({ request, params }) => {
     widelog.set("oauth.is_reconnect", Boolean(validatedState.sourceCredentialId));
   }
 
+  const returnTo = readReturnTo(validatedState?.returnTo);
+
   if (url.searchParams.has("error")) {
     const reason = recordProviderError(url.searchParams);
+    if (returnTo) {
+      widelog.errorFields(new Error("OAuth error from provider"), { slug: "oauth-callback-failed" });
+      return redirectToClientFailure("provider", returnTo, reason);
+    }
     return rejectCallback("provider", "OAuth error from provider", reason, validatedState?.microsoftApp ?? null);
   }
 
@@ -213,17 +260,13 @@ const GET = withWideEvent(async ({ request, params }) => {
       stage = nextStage;
     });
     noteUserMilestone(userId, "first_calendar_connected");
-
-    /* A reconnect already has its calendars chosen, so only a first connection — which
-       carries no source credential in its state — belongs in the setup wizard. */
-    let successPath = `/dashboard/accounts/${accountId}/setup`;
-    if (sourceCredentialId) {
-      successPath = `/dashboard/accounts/${accountId}`;
-    }
-    return Response.redirect(buildRedirectUrl(successPath, baseUrl).toString());
+    return redirectAfterConnect(accountId, sourceCredentialId, returnTo);
   } catch (error) {
     if (error instanceof OAuthError) {
       widelog.errorFields(error, { slug: "oauth-callback-failed" });
+      if (returnTo) {
+        return redirectToClientFailure(stage, returnTo, "unknown");
+      }
       return redirectAsFailure(stage, error.redirectUrl);
     }
 
@@ -233,6 +276,9 @@ const GET = withWideEvent(async ({ request, params }) => {
     }
 
     labelFailure(error, { slug: "unclassified" });
+    if (returnTo) {
+      return redirectToClientFailure(stage, returnTo, resolveImportFailureReason(providerErrorCode));
+    }
     return redirectAsFailure(stage, buildErrorUrl(resolveImportFailureReason(providerErrorCode), microsoftApp));
   }
 });

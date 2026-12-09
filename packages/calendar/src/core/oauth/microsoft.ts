@@ -38,6 +38,8 @@ interface AuthorizationUrlOptions {
   sourceCredentialId?: string;
   /** Pins the consent screen to one account, so a reconnect cannot reauthorize the wrong one. */
   loginHint?: string;
+  /** Carried in the state so the callback can send the browser back to the client that asked. */
+  returnTo?: string;
   /** Key of the Microsoft app registration to authorize with; the first configured one when absent. */
   microsoftApp?: string;
 }
@@ -147,6 +149,7 @@ const createMicrosoftOAuthService = (
     const state = await generateState(stateStore, userId, {
       destinationId: options.destinationId,
       microsoftApp: app.key,
+      returnTo: options.returnTo,
       sourceCredentialId: options.sourceCredentialId,
     });
     const scopes = options.scopes ?? [

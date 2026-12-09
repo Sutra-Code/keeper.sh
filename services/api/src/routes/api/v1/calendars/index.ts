@@ -10,6 +10,7 @@ const toCalendar = (source: KeeperSource) => ({
   name: source.name,
   provider: source.providerName,
   account: source.accountLabel,
+  accountId: source.accountId,
 });
 
 const GET = withWideEvent(

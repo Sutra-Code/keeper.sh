@@ -135,7 +135,7 @@ const createEventViaOAuth = async (
   }
 
   if (credentials.provider === "outlook") {
-    const result = await createOutlookEvent(accessToken, input);
+    const result = await createOutlookEvent(accessToken, input, credentials.externalCalendarId);
     if (!result.success) {
       return { success: false, error: result.error ?? "Outlook create failed." };
     }

@@ -17,6 +17,8 @@ const schema = {
   GOOGLE_PROJECT_REQUESTS_PER_MINUTE: "number?",
   MICROSOFT_CLIENT_ID: "string?",
   MICROSOFT_CLIENT_SECRET: "string?",
+  /** Comma-separated origins an API client may send the browser back to after an OAuth connect. Empty turns it off. */
+  OAUTH_RETURN_TO_ORIGINS: "string?",
   OIDC_ISSUER_URL: "string.url?",
   OIDC_CLIENT_ID: "string?",
   OIDC_CLIENT_SECRET: "string?",

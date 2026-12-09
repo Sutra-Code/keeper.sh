@@ -50,11 +50,20 @@ const resolveOutlookShowAs = (availability?: string | null): string => {
   return "busy";
 };
 
+/** The chosen calendar's events collection; the account's default calendar only when none is known. */
+const resolveCreateEventsUrl = (externalCalendarId: string | null | undefined): URL => {
+  if (externalCalendarId) {
+    return new URL(`${MICROSOFT_GRAPH_API}/me/calendars/${encodeURIComponent(externalCalendarId)}/events`);
+  }
+  return new URL(`${MICROSOFT_GRAPH_API}/me/calendar/events`);
+};
+
 const createOutlookEvent = async (
   accessToken: string,
   input: EventInput,
+  externalCalendarId?: string | null,
 ): Promise<EventActionResult & Partial<OutlookEventResult>> => {
-  const url = new URL(`${MICROSOFT_GRAPH_API}/me/calendar/events`);
+  const url = resolveCreateEventsUrl(externalCalendarId);
   const isAllDay = input.isAllDay ?? false;
   const range = resolveRepresentableIsoRange({
     endTime: input.endTime,
